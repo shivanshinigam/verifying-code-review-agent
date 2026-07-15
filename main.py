@@ -12,6 +12,7 @@ import json
 import os
 
 from dotenv import load_dotenv
+from rich.console import Console
 
 load_dotenv()
 
@@ -21,6 +22,8 @@ from app.tools.github_client import (
     get_pr_diff_and_repo,
     post_review_comment,
 )
+from app.tools.html_report import render_html_report
+from app.tools.terminal_report import render_terminal_report
 
 
 def main():
@@ -31,38 +34,43 @@ def main():
     parser.add_argument("--pr", type=int, help="PR number (used with --github)")
     parser.add_argument("--post-comment", action="store_true", help="Post findings back to the PR")
     parser.add_argument("--out", default="output/review_result.json")
+    parser.add_argument("--html-out", default="output/review_report.html")
     args = parser.parse_args()
+
+    console = Console()
 
     if args.github:
         token = os.environ["GITHUB_TOKEN"]
-        print(f"[1/3] Fetching PR #{args.pr} from {args.github} and cloning base branch...")
-        diff_text, repo_path = get_pr_diff_and_repo(args.github, args.pr, token)
+        with console.status(f"[bold blue]Fetching PR #{args.pr} from {args.github}..."):
+            diff_text, repo_path = get_pr_diff_and_repo(args.github, args.pr, token)
         collection_name = f"pr_{args.github.replace('/', '_')}_{args.pr}"
+        label = f"{args.github}#{args.pr}"
     else:
         repo_path = args.repo
         with open(args.diff) as f:
             diff_text = f.read()
         collection_name = f"local_{os.path.basename(repo_path)}"
+        label = os.path.basename(repo_path)
 
-    print(f"[2/3] Indexing repo and analyzing diff...")
-    agent = ReviewAgent(repo_path, collection_name)
-    result = agent.review(diff_text)
+    with console.status("[bold blue]Indexing repo and analyzing diff (this calls the LLM + sandbox)..."):
+        agent = ReviewAgent(repo_path, collection_name)
+        result = agent.review(diff_text)
 
-    print(f"[3/3] Done — {len(result['verified_findings'])} verified, "
-          f"{len(result['unverified_findings'])} unverified, "
-          f"{len(result['rejected_findings'])} rejected as false positives.")
+    render_terminal_report(result, console=console)
 
-    os.makedirs(os.path.dirname(args.out), exist_ok=True)
+    os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     with open(args.out, "w") as f:
         json.dump(result, f, indent=2, default=str)
-    print(f"Full result saved: {args.out}")
 
-    comment = format_findings_as_comment(result)
-    print("\n" + comment)
+    html_path = render_html_report(result, label, args.html_out)
+
+    console.print(f"[dim]JSON result: {args.out}[/]")
+    console.print(f"[dim]HTML report: {html_path}[/]")
 
     if args.github and args.post_comment:
+        comment = format_findings_as_comment(result)
         post_review_comment(args.github, args.pr, os.environ["GITHUB_TOKEN"], comment)
-        print(f"\nPosted comment to {args.github}#{args.pr}")
+        console.print(f"[bold green]Posted comment to {args.github}#{args.pr}[/]")
 
 
 if __name__ == "__main__":
