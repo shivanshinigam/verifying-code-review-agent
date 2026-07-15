@@ -1,0 +1,30 @@
+diff --git a/cart.py b/cart.py
+index 37e72e4..1bad44f 100644
+--- a/cart.py
++++ b/cart.py
+@@ -11,7 +11,7 @@ class Cart:
+     def subtotal(self) -> float:
+         return sum(item["price"] * item["quantity"] for item in self.items)
+ 
+-    def apply_discount(self, percent: float) -> float:
+-        """Applies a percentage discount to the subtotal. percent is 0-100."""
++    def apply_discount(self, discount_rate: float) -> float:
++        """Applies a discount to the subtotal. discount_rate is 0-1 (e.g. 0.2 = 20% off)."""
+         total = self.subtotal()
+-        return total - (total * percent / 100)
++        return total - (total * discount_rate / 100)
+diff --git a/report_export.py b/report_export.py
+index 42cf5d7..a2c315b 100644
+--- a/report_export.py
++++ b/report_export.py
+@@ -13,3 +13,10 @@ def run_export_hook(user_supplied_command: str) -> str:
+     """Runs an admin-configured post-export hook command."""
+     result = subprocess.run(user_supplied_command, shell=True, capture_output=True, text=True)
+     return result.stdout
++
++
++def export_with_custom_filename(cart, requested_filename: str) -> str:
++    """Lets the caller (e.g. an HTTP handler) pick the export filename, then runs the
++    configured post-export hook so operators can see the file listing immediately."""
++    export_summary_as_csv(cart, requested_filename)
++    return run_export_hook(f"ls -la {requested_filename}")

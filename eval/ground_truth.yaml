@@ -1,0 +1,50 @@
+# Ground truth for eval/sample_repos/toy_repo_seeded_bugs.diff, applied on top of
+# eval/sample_repos/toy_repo (commit "Initial cart/checkout/export baseline").
+#
+# Three bugs were deliberately seeded in this diff:
+#
+# 1. logic_bug (cart.py, apply_discount): renamed `percent` -> `discount_rate` and
+#    changed the docstring to claim a 0-1 scale, but the implementation still divides
+#    by 100 — so calling apply_discount(0.2) intending "20% off" actually computes a
+#    ~0.002% discount. A real, executable bug: any repro comparing expected vs actual
+#    discount amount for a 0-1 input will fail.
+#
+# 2. cross_file_break (cart.py apply_discount <-> checkout.py checkout_total): the
+#    semantic contract of apply_discount's argument changed (percent 0-100 -> rate 0-1)
+#    but checkout.py's checkout_total() still passes discount_percent (0-100 scale)
+#    straight through, positionally — so every caller of checkout_total with a nonzero
+#    discount now silently computes the wrong total. Grep-confirmed: checkout.py
+#    references apply_discount directly.
+#
+# 3. security (report_export.py, export_with_custom_filename -> run_export_hook): a new
+#    function accepts `requested_filename` (explicitly documented as coming from an
+#    HTTP handler, i.e. attacker-controlled) and interpolates it directly into a
+#    shell=True subprocess call with no sanitization — classic command injection.
+#    Concrete source (HTTP-supplied filename) -> concrete sink (shell command string).
+#
+# This is what a "verified finding" should recover for the eval to count it correct.
+
+expected_findings:
+  - category: logic_bug
+    file: cart.py
+    function: apply_discount
+    description_keywords: ["discount_rate", "divide", "100", "scale"]
+
+  - category: cross_file_break
+    file: cart.py
+    function: apply_discount
+    description_keywords: ["checkout", "apply_discount", "discount_percent"]
+
+  - category: security
+    file: report_export.py
+    function: export_with_custom_filename
+    description_keywords: ["shell", "injection", "requested_filename", "subprocess"]
+
+# Known false-positive traps in this repo, included to test the verifier actually
+# REJECTS unconfirmed guesses rather than rubber-stamping every LLM suggestion:
+# - export_summary_as_csv() opens a file with an unsanitized filename too, but it's
+#   only ever called with the same requested_filename in the SAME diff — a naive
+#   scanner might double-count this as a second, separate security finding when it's
+#   really the same vulnerability reachable through one path.
+# - run_export_hook() itself is unchanged in this diff (pre-existing code) — a
+#   finding that flags it as "newly introduced" would be factually wrong about scope.

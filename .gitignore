@@ -1,0 +1,9 @@
+venv/
+__pycache__/
+*.pyc
+.env
+chroma_db/*
+!chroma_db/.gitkeep
+eval/results/
+output/
+.DS_Store
